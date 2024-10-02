@@ -2,30 +2,20 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build !gc || purego || !s390x || !ignore
+//go:build (!amd64 && !s390x) || purego
 
 package sha3
 
-func new224() *Digest {
-	return new224Generic()
+func keccakF1600(a *[200]byte) {
+	keccakF1600Generic(a)
 }
 
-func new256() *Digest {
-	return new256Generic()
+func (d *Digest) write(p []byte) (n int, err error) {
+	return d.writeGeneric(p)
 }
-
-func new384() *Digest {
-	return new384Generic()
+func (d *Digest) read(out []byte) (n int, err error) {
+	return d.readGeneric(out)
 }
-
-func new512() *Digest {
-	return new512Generic()
-}
-
-func newShake128() *SHAKE {
-	return newShake128Generic()
-}
-
-func newShake256() *SHAKE {
-	return newShake256Generic()
+func (d *Digest) sum(b []byte) []byte {
+	return d.sumGeneric(b)
 }
