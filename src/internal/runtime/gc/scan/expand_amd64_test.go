@@ -11,9 +11,9 @@ import (
 	"testing"
 )
 
-func TestExpandAVX512(t *testing.T) {
+func TestExpandAVX512Asm(t *testing.T) {
 	if !scan.CanAVX512() {
 		t.Skip("no AVX512")
 	}
-	testExpand(t, scan.ExpandAVX512)
+	testExpand(t, scan.ExpandAVX512Asm)
 }
