@@ -5,8 +5,6 @@
 package types_test
 
 import (
-	"go/ast"
-	"go/token"
 	"go/types"
 	"testing"
 )
@@ -24,17 +22,10 @@ type B struct {
 	f *AB
 }
 
-type A[T any] struct{}`
+type A[T any] struct{}
+`
 
-	fset := token.NewFileSet()
-	file := mustParse(fset, src)
-
-	conf := types.Config{}
-	pkg, err := conf.Check(file.Name.Name, fset, []*ast.File{file}, &types.Info{})
-	if err != nil {
-		t.Fatalf("could not type check: %v", err)
-	}
-
+	pkg := mustTypecheck(src, nil, nil)
 	b := pkg.Scope().Lookup("B").Type()
 	if n, ok := b.(*types.Named); ok {
 		if s, ok := n.Underlying().(*types.Struct); ok {
@@ -52,15 +43,11 @@ type A[T any] struct{}`
 func TestPartialTypeCheckUndeclaredAliasPanic(t *testing.T) {
 	src := `package p
 
-type A = B // undeclared`
+type A = B // undeclared
+`
 
-	fset := token.NewFileSet()
-	file := mustParse(fset, src)
-
-	conf := types.Config{} // no error handler, panic
-	pkg, _ := conf.Check(file.Name.Name, fset, []*ast.File{file}, &types.Info{})
+	pkg, _ := typecheck(src, nil, nil) // don't panic on error
 	a := pkg.Scope().Lookup("A").Type()
-
 	if alias, ok := a.(*types.Alias); ok {
 		got := alias.Rhs()
 		want := types.Typ[types.Invalid]
