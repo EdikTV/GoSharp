@@ -12,7 +12,8 @@ func VectorBitSize() int {
 	return 128
 }
 
-// Emulated returns whether simd is emulated.
+// Emulated returns whether simd operations are emulated or
+// running on actual vector hardware.
 func Emulated() bool {
 	return false
 }
