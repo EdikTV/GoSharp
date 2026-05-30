@@ -22,6 +22,14 @@ func Emulated() bool {
 	return true
 }
 
+// EmulatedCarrylessMultiply returns whether CarrylessMultiply is emulated.
+// This sometimes matters to choice of algorithm (e.g., when computing CRC).
+// The emulation's execution time does not depend on its inputs, so it is
+// okay in that sense.
+func EmulatedCarrylessMultiply() bool {
+	return true
+}
+
 type _simd struct {
 	_ [0]func(*_simd) *_simd
 }
