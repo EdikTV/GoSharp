@@ -453,7 +453,12 @@ func (p *parser) fileOrNil() *File {
 			p.next()
 			f.DeclList = p.appendGroup(f.DeclList, p.varDecl)
 
-		case _Func:
+		case _Func, _Name:
+			if p.tok == _Name && p.lit != "void" {
+				p.syntaxError("non-declaration statement outside function body")
+				p.advance(_Import, _Const, _Type, _Var, _Func)
+				continue
+			}
 			p.next()
 			if d := p.funcDeclOrNil(); d != nil {
 				f.DeclList = append(f.DeclList, d)
@@ -871,22 +876,44 @@ func (p *parser) expr() Expr {
 
 // Expression = UnaryExpr | Expression binary_op Expression .
 func (p *parser) binaryExpr(x Expr, prec int) Expr {
-	// don't trace binaryExpr - only leads to overly nested trace output
-
 	if x == nil {
 		x = p.unaryExpr()
 	}
-	for (p.tok == _Operator || p.tok == _Star) && p.prec > prec {
-		t := new(Operation)
-		t.pos = p.pos()
-		t.Op = p.op
-		tprec := p.prec
-		p.next()
-		t.X = x
-		t.Y = p.binaryExpr(nil, tprec)
-		x = t
+	for {
+		// Специальная обработка "is" / "is not" как алиасов == / !=.
+		// Слово "is" остаётся обычным идентификатором (_Name),
+		// но в позиции бинарного оператора трактуется как сравнение.
+		if p.tok == _Name && p.lit == "is" && precCmp > prec {
+			t := new(Operation)
+			t.pos = p.pos()
+			p.next() // съедаем "is"
+			if p.tok == _Name && p.lit == "not" {
+				p.next() // съедаем "not"
+				t.Op = Neq
+			} else {
+				t.Op = Eql
+			}
+			t.X = x
+			t.Y = p.binaryExpr(nil, precCmp)
+			x = t
+			continue
+		}
+
+		// Оригинальная обработка обычных операторов (==, !=, +, -, ...).
+		if (p.tok == _Operator || p.tok == _Star) && p.prec > prec {
+			t := new(Operation)
+			t.pos = p.pos()
+			t.Op = p.op
+			tprec := p.prec
+			p.next()
+			t.X = x
+			t.Y = p.binaryExpr(nil, tprec)
+			x = t
+			continue
+		}
+
+		return x
 	}
-	return x
 }
 
 // UnaryExpr = PrimaryExpr | unary_op UnaryExpr .
@@ -2770,6 +2797,7 @@ func (p *parser) name() *Name {
 	p.advance()
 	return n
 }
+
 
 // IdentifierList = identifier { "," identifier } .
 // The first name must be provided.

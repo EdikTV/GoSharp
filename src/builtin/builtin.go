@@ -112,6 +112,9 @@ const iota = 0 // Untyped int.
 // pointer, channel, func, interface, map, or slice type.
 var nil Type // Type must be a pointer, channel, func, interface, map, or slice type
 
+// null - это то же самое, что и nil
+var null Type // null
+
 // Type is here for the purposes of documentation only. It is a stand-in
 // for any Go type, but represents the same type for any given function
 // invocation.
@@ -151,6 +154,9 @@ type ComplexType complex64
 //
 //	slice = append([]byte("hello "), "world"...)
 func append(slice []Type, elems ...Type) []Type
+
+// nameof возвращает имя аргумента в качестве строки
+func nameof(interface{}) string
 
 // The copy built-in function copies elements from a source slice into a
 // destination slice. (As a special case, it also will copy bytes from a

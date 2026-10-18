@@ -22,6 +22,11 @@ import (
 // false, and *x is undefined.
 func (check *Checker) builtin(x *operand, call *ast.CallExpr, id builtinId) (_ bool) {
 	argList := call.Args
+	
+	if id == _Nameof {
+	check.builtinNameofDirect(x, call)
+	return
+	}
 
 	// append is the only built-in that permits the use of ... for the last argument
 	bin := predeclaredFuncs[id]
@@ -1155,4 +1160,38 @@ func arrayPtrDeref(typ Type) Type {
 		}
 	}
 	return typ
+}
+
+func (check *Checker) builtinNameofDirect(x *operand, call *ast.CallExpr) {
+	if len(call.Args) != 1 {
+		check.errorf(call, InvalidCall, "nameof expects 1 argument")
+		return
+	}
+	arg := ast.Unparen(call.Args[0])
+
+	if sel, ok := arg.(*ast.SelectorExpr); ok {
+		var tmp operand
+		check.exprOrType(&tmp, sel.X, false)
+
+		fieldVar := NewVar(sel.Sel.Pos(), check.pkg, sel.Sel.Name, Typ[String])
+		check.recordUse(sel.Sel, fieldVar)
+	}
+
+	var name string
+	switch e := arg.(type) {
+	case *ast.Ident:
+		name = e.Name
+	case *ast.SelectorExpr:
+		name = e.Sel.Name
+	default:
+		check.errorf(call, InvalidCall, "invalid argument to nameof")
+		return
+	}
+
+	val := constant.MakeString(name)
+	x.mode = constant_
+	x.val = val
+	x.typ = Typ[String]
+
+	check.recordTypeAndValue(call, constant_, Typ[String], val)
 }
