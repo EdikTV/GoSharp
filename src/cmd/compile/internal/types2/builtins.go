@@ -735,29 +735,7 @@ func (check *Checker) builtin(x *operand, call *syntax.CallExpr, id builtinId) (
 		}
 
 	case _Nameof:
-		if len(call.ArgList) != 1 {
-			check.errorf(call, InvalidCall, "nameof expects 1 argument")
-			x.mode = invalid
-			return
-		}
-		// Разбираем аргумент как AST-узел, БЕЗ обычной проверки типов.
-		// Это позволяет писать nameof(Type.Field), где Type — это тип,
-		// а не значение. В обычном Go Type.Field невалиден, но nameof
-		// работает как прагма компилятора.
-		var name string
-		switch e := syntax.Unparen(call.ArgList[0]).(type) {
-		case *syntax.Name:
-			name = e.Value
-		case *syntax.SelectorExpr:
-			name = e.Sel.Value
-		default:
-			check.errorf(call, InvalidCall, "invalid argument to nameof: %s", call.ArgList[0])
-			x.mode = invalid
-			return
-		}
-		x.mode = constant_
-		x.val = constant.MakeString(name)
-		x.typ = Typ[String]
+		check.builtinNameofDirect(x, call)
 
 	case _Add:
 		// unsafe.Add(ptr unsafe.Pointer, len IntegerType) unsafe.Pointer
@@ -1196,9 +1174,6 @@ func (check *Checker) builtinNameofDirect(x *operand, call *syntax.CallExpr) {
 		check.exprOrType(&tmp, sel.X, false)
 
 		// Создаём искусственный Var для правой части селектора
-		// (имя поля). Он нужен только для hover'а и автодополнения в IDE.
-		// Реального поля в типе мы не ищем — просто даём объект с именем
-		// и типом string, чтобы gopls мог его показать.
 		fieldVar := NewVar(sel.Sel.Pos(), check.pkg, sel.Sel.Value, Typ[String])
 		check.recordUse(sel.Sel, fieldVar)
 	}
@@ -1215,9 +1190,9 @@ func (check *Checker) builtinNameofDirect(x *operand, call *syntax.CallExpr) {
 	}
 
 	val := constant.MakeString(name)
-	x.mode = constant_
+	x.mode_ = constant_  // <- изменено на mode_
 	x.val = val
-	x.typ = Typ[String]
+	x.typ_ = Typ[String] // <- изменено на typ_
 
 	check.recordTypeAndValue(call, constant_, Typ[String], val)
 }

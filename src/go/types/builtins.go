@@ -1189,9 +1189,9 @@ func (check *Checker) builtinNameofDirect(x *operand, call *ast.CallExpr) {
 	}
 
 	val := constant.MakeString(name)
-	x.mode = constant_
+	x.mode_ = constant_  // <- изменено на mode_
 	x.val = val
-	x.typ = Typ[String]
+	x.typ_ = Typ[String] // <- изменено на typ_
 
 	check.recordTypeAndValue(call, constant_, Typ[String], val)
 }
