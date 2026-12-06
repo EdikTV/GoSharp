@@ -1889,11 +1889,11 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 		// как оператор сравнения. Приоритет — как у ==/!= (3).
 		if p.tok == token.IDENT && p.lit == "is" && prec1 <= 3 {
 			pos := p.pos
-			p.next() // съедаем "is"
-			op := token.EQL
+			p.next()       // съедаем "is"
+			op := token.IS // <-- ИЗМЕНЕНО ЗДЕСЬ
 			if p.tok == token.IDENT && p.lit == "not" {
-				p.next() // съедаем "not"
-				op = token.NEQ
+				p.next()          // съедаем "not"
+				op = token.IS_NOT // <-- ИЗМЕНЕНО ЗДЕСЬ
 			}
 			// Правый операнд парсим с приоритетом 4, чтобы
 			// "a is b + c" читалось как "a is (b + c)".
@@ -2803,12 +2803,12 @@ func (p *parser) parseFuncDecl() *ast.FuncDecl {
 
 	doc := p.leadComment
 	var pos token.Pos
-if p.tok == token.IDENT && p.lit == "void" {
-    pos = p.pos
-    p.next()
-} else {
-    pos = p.expect(token.FUNC)
-}
+	if p.tok == token.IDENT && p.lit == "void" {
+		pos = p.pos
+		p.next()
+	} else {
+		pos = p.expect(token.FUNC)
+	}
 
 	var recv *ast.FieldList
 	if p.tok == token.LPAREN {
@@ -2872,13 +2872,13 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 	case token.TYPE:
 		f = p.parseTypeSpec
 
-		case token.FUNC, token.IDENT:
-    if p.tok == token.IDENT && p.lit != "void" {
-        p.error(p.pos, "non-declaration statement outside function body")
-        p.next()
-        return nil
-    }
-    return p.parseFuncDecl()
+	case token.FUNC, token.IDENT:
+		if p.tok == token.IDENT && p.lit != "void" {
+			p.error(p.pos, "non-declaration statement outside function body")
+			p.next()
+			return nil
+		}
+		return p.parseFuncDecl()
 
 	default:
 		pos := p.pos

@@ -243,7 +243,7 @@ func isShift(op token.Token) bool {
 func isComparison(op token.Token) bool {
 	// Note: tokens are not ordered well to make this much easier
 	switch op {
-	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+	case token.EQL, token.NEQ, token.IS, token.IS_NOT, token.LSS, token.LEQ, token.GTR, token.GEQ:
 		return true
 	}
 	return false
@@ -513,7 +513,7 @@ func (check *Checker) comparison(x, y *operand, op token.Token, switchCase bool)
 	// check if comparison is defined for operands
 	code = UndefinedOp
 	switch op {
-	case token.EQL, token.NEQ:
+	case token.EQL, token.NEQ, token.IS, token.IS_NOT:
 		// spec: "The equality operators == and != apply to operands that are comparable."
 		switch {
 		case x.isNil() || y.isNil():
