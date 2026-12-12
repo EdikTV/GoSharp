@@ -996,3 +996,106 @@ const _ = ` + stringlit + ` ;
 		t.Errorf("found %d BasicLit, want 3", count)
 	}
 }
+
+func TestLambdaExprParsing(t *testing.T) {
+	tests := []struct {
+		name       string
+		src        string
+		wantLambda bool
+		wantParams int
+		wantTyped  bool
+	}{
+		{
+			name:       "untyped lambda",
+			src:        `(a, b) => { return a + b }`,
+			wantLambda: true,
+			wantParams: 2,
+		},
+		{
+			name:       "empty lambda",
+			src:        `() => { return 42 }`,
+			wantLambda: true,
+			wantParams: 0,
+		},
+		{
+			name:       "typed lambda",
+			src:        `(a int, b int) => { return a + b }`,
+			wantLambda: true,
+			wantParams: 2,
+			wantTyped:  true,
+		},
+		{
+			name:       "typed lambda with expression body",
+			src:        `(a int, b int) => a + b`,
+			wantLambda: true,
+			wantParams: 2,
+			wantTyped:  true,
+		},
+		{
+			name:       "parenthesized expression",
+			src:        `(a + b)`,
+			wantLambda: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := ParseExpr(tt.src)
+
+			if err != nil {
+				t.Fatalf("ParseExpr(%q): %v", tt.src, err)
+			}
+
+			lambda, ok := expr.(*ast.LambdaExpr)
+
+			if !tt.wantLambda {
+				if _, ok := expr.(*ast.ParenExpr); !ok {
+					t.Fatalf(
+						"got %T, want *ast.ParenExpr",
+						expr,
+					)
+				}
+				return
+			}
+
+			if !ok {
+				t.Fatalf(
+					"got %T, want *ast.LambdaExpr",
+					expr,
+				)
+			}
+
+			if lambda.Params == nil {
+				t.Fatal("lambda.Params is nil")
+			}
+
+			if len(lambda.Params.List) != tt.wantParams {
+				t.Errorf(
+					"got %d parameters, want %d",
+					len(lambda.Params.List),
+					tt.wantParams,
+				)
+			}
+
+			for i, param := range lambda.Params.List {
+				if tt.wantTyped && param.Type == nil {
+					t.Errorf(
+						"parameter %d has no explicit type",
+						i,
+					)
+				}
+
+				if !tt.wantTyped && param.Type != nil {
+					t.Errorf(
+						"parameter %d unexpectedly has a type",
+						i,
+					)
+				}
+			}
+
+			if lambda.Body == nil {
+				t.Error("lambda.Body is nil")
+			}
+		})
+	}
+}

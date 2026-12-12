@@ -92,6 +92,7 @@ const (
 	RBRACE    // }
 	SEMICOLON // ;
 	COLON     // :
+	LAMBDA    // =>
 	operator_end
 
 	keyword_beg
@@ -203,6 +204,7 @@ var tokens = [...]string{
 	RBRACE:    "}",
 	SEMICOLON: ";",
 	COLON:     ":",
+	LAMBDA:    "=>",
 
 	BREAK:    "break",
 	CASE:     "case",

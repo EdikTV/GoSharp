@@ -194,8 +194,9 @@ type (
 
 	// func Type { Body }
 	FuncLit struct {
-		Type *FuncType
-		Body *BlockStmt
+		Type     *FuncType
+		Body     *BlockStmt
+		IsLambda bool
 		expr
 	}
 

@@ -80,6 +80,7 @@ func (check *Checker) funcLit(x *operand, e *syntax.FuncLit) {
 	if sig, ok := check.typ(e.Type).(*Signature); ok {
 		// Set the Scope's extent to the complete "func (...) {...}"
 		// so that Scope.Innermost works correctly.
+		sig.inferResults = e.IsLambda
 		sig.scope.pos = e.Pos()
 		sig.scope.end = endPos(e)
 		if !check.conf.IgnoreFuncBodies && e.Body != nil {

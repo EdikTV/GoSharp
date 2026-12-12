@@ -32,21 +32,97 @@ type scanner struct {
 	mode   uint
 	nlsemi bool // if set '\n' and EOF translate to ';'
 
-	// current token, valid after calling next()
 	line, col uint
-	blank     bool // line is blank up to col
+	blank     bool
 	tok       token
-	lit       string   // valid if tok is _Name, _Literal, or _Semi ("semicolon", "newline", or "EOF"); may be malformed if bad is true
-	bad       bool     // valid if tok is _Literal, true if a syntax error occurred, lit may be malformed
-	kind      LitKind  // valid if tok is _Literal
-	op        Operator // valid if tok is _Operator, _Star, _AssignOp, or _IncOp
-	prec      int      // valid if tok is _Operator, _Star, _AssignOp, or _IncOp
+	lit       string
+	bad       bool
+	kind      LitKind
+	op        Operator
+	prec      int
+
+	queue []scannerState
+}
+
+type scannerState struct {
+	line, col uint
+	blank     bool
+	tok       token
+	lit       string
+	bad       bool
+	kind      LitKind
+	op        Operator
+	prec      int
+	nlsemi    bool
+}
+
+func (s *scanner) state() scannerState {
+	return scannerState{
+		line:   s.line,
+		col:    s.col,
+		blank:  s.blank,
+		tok:    s.tok,
+		lit:    s.lit,
+		bad:    s.bad,
+		kind:   s.kind,
+		op:     s.op,
+		prec:   s.prec,
+		nlsemi: s.nlsemi,
+	}
+}
+
+func (s *scanner) restore(st scannerState) {
+	s.line = st.line
+	s.col = st.col
+	s.blank = st.blank
+	s.tok = st.tok
+	s.lit = st.lit
+	s.bad = st.bad
+	s.kind = st.kind
+	s.op = st.op
+	s.prec = st.prec
+	s.nlsemi = st.nlsemi
+}
+
+func (s *scanner) peek(n int) token {
+	if n < 0 {
+		panic("negative scanner lookahead")
+	}
+
+	current := s.state()
+
+	// Continue scanning after the last buffered token.
+	if len(s.queue) > 0 {
+		s.restore(s.queue[len(s.queue)-1])
+	}
+
+	for len(s.queue) <= n {
+		s.scanNext()
+		s.queue = append(s.queue, s.state())
+	}
+
+	tok := s.queue[n].tok
+	s.restore(current)
+
+	return tok
+}
+
+func (s *scanner) next() {
+	if len(s.queue) != 0 {
+		st := s.queue[0]
+		s.queue = s.queue[1:]
+		s.restore(st)
+		return
+	}
+
+	s.scanNext()
 }
 
 func (s *scanner) init(src io.Reader, errh func(line, col uint, msg string), mode uint) {
 	s.source.init(src, errh)
 	s.mode = mode
 	s.nlsemi = false
+	s.queue = nil
 }
 
 // errorf reports an error at the most recently read character position.
@@ -85,7 +161,7 @@ func (s *scanner) setLit(kind LitKind, ok bool) {
 // If the scanner mode includes the directives (but not the comments)
 // flag, only comments containing a //line, /*line, or //go: directive
 // are reported, in the same way as regular comments.
-func (s *scanner) next() {
+func (s *scanner) scanNext() {
 	nlsemi := s.nlsemi
 	s.nlsemi = false
 
@@ -324,12 +400,20 @@ redo:
 
 	case '=':
 		s.nextch()
+
 		if s.ch == '=' {
 			s.nextch()
 			s.op, s.prec = Eql, precCmp
 			s.tok = _Operator
 			break
 		}
+
+		if s.ch == '>' {
+			s.nextch()
+			s.tok = _Lambda
+			break
+		}
+
 		s.tok = _Assign
 
 	case '!':
