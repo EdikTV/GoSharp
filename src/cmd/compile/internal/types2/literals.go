@@ -76,33 +76,146 @@ func (check *Checker) basicLit(x *operand, e *syntax.BasicLit) {
 	check.overflow(x, opPos(x.expr))
 }
 
-func (check *Checker) funcLit(x *operand, e *syntax.FuncLit) {
-	if sig, ok := check.typ(e.Type).(*Signature); ok {
-		// Set the Scope's extent to the complete "func (...) {...}"
-		// so that Scope.Innermost works correctly.
-		sig.inferResults = e.IsLambda
+func (check *Checker) funcLit(x *operand, e *syntax.FuncLit, T *target) {
+	var sig *Signature
+
+	if e.IsLambda && T != nil && T.sig != nil {
+		// Contextual lambda: use the expected callback signature.
+		sig = check.lambdaSignature(e, T.sig)
+	} else {
+		sig, _ = check.typ(e.Type).(*Signature)
+
+		if sig != nil {
+			// Standalone lambda: infer results from return statements.
+			sig.inferResults = e.IsLambda
+		}
+	}
+
+	if sig != nil {
 		sig.scope.pos = e.Pos()
 		sig.scope.end = endPos(e)
+
 		if !check.conf.IgnoreFuncBodies && e.Body != nil {
-			// Anonymous functions are considered part of the
-			// init expression/func declaration which contains
-			// them: use existing package-level declaration info.
-			decl := check.decl // capture for use in closure below
-			iota := check.iota // capture for use in closure below (go.dev/issue/22345)
-			// Don't type-check right away because the function may
-			// be part of a type definition to which the function
-			// body refers. Instead, type-check as soon as possible,
-			// but before the enclosing scope contents changes (go.dev/issue/22992).
+			decl := check.decl
+			iota := check.iota
+
 			check.later(func() {
 				check.funcBody(decl, "<function literal>", sig, e.Body, iota)
 			}).describef(e, "func literal")
 		}
+
 		x.mode_ = value
 		x.typ_ = sig
 	} else {
 		check.errorf(e, InvalidSyntaxTree, "invalid function literal %v", e)
 		x.invalidate()
 	}
+}
+
+// lambdaSignature constructs a lambda signature using the expected
+// callback signature and the parameter names declared by the lambda.
+func (check *Checker) lambdaSignature(e *syntax.FuncLit, expected *Signature) *Signature {
+	ftyp := e.Type
+
+	check.openScope(ftyp, "function")
+	check.scope.isFunc = true
+	check.recordScope(ftyp, check.scope)
+
+	defer check.closeScope()
+
+	sig := new(Signature)
+	sig.scope = check.scope
+
+	fields := ftyp.ParamList
+	expectedCount := expected.params.Len()
+
+	if len(fields) != expectedCount {
+		check.errorf(
+			e,
+			WrongArgCount,
+			"lambda has %d parameters, want %d",
+			len(fields),
+			expectedCount,
+		)
+	}
+
+	params := make([]*Var, len(fields))
+	scopePos := syntax.EndPos(ftyp)
+
+	for i, field := range fields {
+		var paramType Type = Typ[Invalid]
+
+		if i < expectedCount {
+			paramType = expected.params.vars[i].typ
+		}
+
+		// Explicit parameter types, when present, must match the
+		// corresponding callback parameter type.
+		if field.Type != nil {
+			explicitType := check.varType(field.Type)
+
+			if i >= expectedCount {
+				paramType = explicitType
+			} else if isValid(explicitType) && !Identical(explicitType, paramType) {
+				check.errorf(
+					field.Type,
+					InvalidSyntaxTree,
+					"lambda parameter type %s does not match expected type %s",
+					explicitType,
+					paramType,
+				)
+			}
+		}
+
+		if field.Name != nil {
+			param := newVar(
+				ParamVar,
+				field.Name.Pos(),
+				check.pkg,
+				field.Name.Value,
+				paramType,
+			)
+
+			check.declare(check.scope, field.Name, param, scopePos)
+			params[i] = param
+		} else {
+			param := newVar(
+				ParamVar,
+				field.Pos(),
+				check.pkg,
+				"",
+				paramType,
+			)
+
+			check.recordImplicit(field, param)
+			params[i] = param
+		}
+	}
+
+	sig.params = NewTuple(params...)
+
+	// Copy expected result types, but do not expose the callback's
+	// result parameter names inside the lambda.
+	var results []*Var
+
+	if expected.results != nil {
+		results = make([]*Var, len(expected.results.vars))
+
+		for i, result := range expected.results.vars {
+			results[i] = newVar(
+				ResultVar,
+				e.Pos(),
+				check.pkg,
+				"",
+				result.typ,
+			)
+		}
+	}
+
+	sig.results = NewTuple(results...)
+	sig.variadic = expected.variadic
+
+	return sig
 }
 
 func (check *Checker) compositeLit(x *operand, e *syntax.CompositeLit, hint Type) {

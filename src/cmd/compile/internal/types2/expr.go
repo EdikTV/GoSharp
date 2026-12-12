@@ -1064,7 +1064,7 @@ func (check *Checker) exprInternal(T *target, x *operand, e syntax.Expr, hint Ty
 		}
 
 	case *syntax.FuncLit:
-		check.funcLit(x, e)
+		check.funcLit(x, e, T)
 		if !x.isValid() {
 			goto Error
 		}
