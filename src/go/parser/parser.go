@@ -3161,13 +3161,17 @@ func (p *parser) parseLambdaOrParen() ast.Expr {
 		}
 	}
 
-	return &ast.LambdaExpr{
-		Params: &ast.FieldList{
-			Opening: lparen,
-			List:    params,
-			Closing: rparen,
+	return &ast.FuncLit{
+		Type: &ast.FuncType{
+			Func: token.NoPos,
+			Params: &ast.FieldList{
+				Opening: lparen,
+				List:    params,
+				Closing: rparen,
+			},
 		},
-		Arrow: arrow,
-		Body:  body,
+		Body:     body,
+		IsLambda: true,
+		Arrow:    arrow,
 	}
 }

@@ -1050,7 +1050,7 @@ func (check *Checker) exprInternal(T *target, x *operand, e ast.Expr, hint Type)
 		}
 
 	case *ast.FuncLit:
-		check.funcLit(x, e)
+		check.lambdaFuncLit(T, x, e)
 		if !x.isValid() {
 			goto Error
 		}

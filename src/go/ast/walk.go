@@ -77,14 +77,6 @@ func Walk(v Visitor, node Node) {
 		Walk(v, n.Type)
 		Walk(v, n.Body)
 
-	case *LambdaExpr:
-		if n.Params != nil {
-			Walk(v, n.Params)
-		}
-		if n.Body != nil {
-			Walk(v, n.Body)
-		}
-
 	case *CompositeLit:
 		if n.Type != nil {
 			Walk(v, n.Type)

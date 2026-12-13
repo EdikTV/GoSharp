@@ -1041,55 +1041,47 @@ func TestLambdaExprParsing(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			expr, err := ParseExpr(tt.src)
-
 			if err != nil {
 				t.Fatalf("ParseExpr(%q): %v", tt.src, err)
 			}
 
-			lambda, ok := expr.(*ast.LambdaExpr)
-
+			// Обычное выражение в скобках.
 			if !tt.wantLambda {
 				if _, ok := expr.(*ast.ParenExpr); !ok {
-					t.Fatalf(
-						"got %T, want *ast.ParenExpr",
-						expr,
-					)
+					t.Fatalf("got %T, want *ast.ParenExpr", expr)
 				}
 				return
 			}
 
+			// Лямбда представлена обычным FuncLit.
+			lambda, ok := expr.(*ast.FuncLit)
 			if !ok {
-				t.Fatalf(
-					"got %T, want *ast.LambdaExpr",
-					expr,
-				)
+				t.Fatalf("expected *ast.FuncLit, got %T", expr)
 			}
 
-			if lambda.Params == nil {
-				t.Fatal("lambda.Params is nil")
+			if !lambda.IsLambda {
+				t.Fatal("expected IsLambda to be true")
 			}
 
-			if len(lambda.Params.List) != tt.wantParams {
+			if lambda.Type.Params == nil {
+				t.Fatal("lambda.Type.Params is nil")
+			}
+
+			if len(lambda.Type.Params.List) != tt.wantParams {
 				t.Errorf(
 					"got %d parameters, want %d",
-					len(lambda.Params.List),
+					len(lambda.Type.Params.List),
 					tt.wantParams,
 				)
 			}
 
-			for i, param := range lambda.Params.List {
+			for i, param := range lambda.Type.Params.List {
 				if tt.wantTyped && param.Type == nil {
-					t.Errorf(
-						"parameter %d has no explicit type",
-						i,
-					)
+					t.Errorf("parameter %d has no explicit type", i)
 				}
 
 				if !tt.wantTyped && param.Type != nil {
-					t.Errorf(
-						"parameter %d unexpectedly has a type",
-						i,
-					)
+					t.Errorf("parameter %d unexpectedly has a type", i)
 				}
 			}
 

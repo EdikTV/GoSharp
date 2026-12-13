@@ -307,8 +307,42 @@ func (check *Checker) callExpr(x *operand, call *ast.CallExpr) exprKind {
 		}
 	}
 
-	// evaluate arguments
-	args, atargs := check.genericExprList(call.Args)
+	// evaluate arguments with contextual types for lambda expressions.
+	targetAt := func(i int, e ast.Expr) *target {
+		lit, ok := e.(*ast.FuncLit)
+		if !ok || !lit.IsLambda {
+			return nil
+		}
+
+		// Generic function inference is not part of the lambda MVP.
+		if sig.TypeParams() != nil && sig.TypeParams().Len() != 0 {
+			return nil
+		}
+
+		n := sig.params.Len()
+		if n == 0 {
+			return nil
+		}
+
+		var typ Type
+
+		if sig.variadic && !hasDots(call) && i >= n-1 {
+			last, ok := sig.params.vars[n-1].typ.(*Slice)
+			if !ok {
+				return nil
+			}
+			typ = last.elem
+		} else {
+			if i < 0 || i >= n {
+				return nil
+			}
+			typ = sig.params.vars[i].typ
+		}
+
+		return newTarget(typ, "function parameter")
+	}
+
+	args, atargs := check.genericExprList(targetAt, call.Args)
 	sig = check.arguments(call, sig, targs, xlist, args, atargs)
 
 	if wasGeneric && sig.TypeParams().Len() == 0 {
@@ -374,7 +408,7 @@ func (check *Checker) exprList(elist []ast.Expr) (xlist []*operand) {
 // elements do not exist (targsList is nil) or the elements are nil.
 // For each partially instantiated generic function operand, the corresponding
 // targsList elements are the operand's partial type arguments.
-func (check *Checker) genericExprList(elist []ast.Expr) (resList []*operand, targsList [][]Type) {
+func (check *Checker) genericExprList(targetAt func(int, ast.Expr) *target, elist []ast.Expr) (resList []*operand, targsList [][]Type) {
 	if debug {
 		defer func() {
 			// type arguments must only exist for partially instantiated functions
@@ -417,7 +451,7 @@ func (check *Checker) genericExprList(elist []ast.Expr) (resList []*operand, tar
 			resList = []*operand{&x}
 		} else {
 			// x is not a function instantiation (it may still be a generic function).
-			check.rawExpr(nil, &x, e, nil, true)
+			check.rawExpr(targetAt(0, e), &x, e, nil, true)
 			check.exclude(&x, 1<<novalue|1<<builtin|1<<typexpr)
 			if t, ok := x.typ().(*Tuple); ok && x.isValid() {
 				// x is a function call returning multiple values; it cannot be generic.
@@ -450,8 +484,9 @@ func (check *Checker) genericExprList(elist []ast.Expr) (resList []*operand, tar
 					check.record(&x)
 				}
 			} else {
-				// x is exactly one value (possibly invalid or uninstantiated generic function).
-				check.genericExpr(&x, e, nil)
+				check.rawExpr(targetAt(i, e), &x, e, nil, true)
+				check.exclude(&x, 1<<novalue|1<<builtin|1<<typexpr)
+				check.singleValue(&x)
 			}
 			resList[i] = &x
 		}

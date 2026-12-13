@@ -322,15 +322,16 @@ type (
 
 	// A FuncLit node represents a function literal.
 	FuncLit struct {
-		Type *FuncType  // function type
-		Body *BlockStmt // function body
-	}
+		Type *FuncType
+		Body *BlockStmt
 
-	// A LambdaExpr node represents a lambda expression like (a, b) => { ... }.
-	LambdaExpr struct {
-		Params *FieldList // parameter names; types are inferred later
-		Arrow  token.Pos  // position of "=>"
-		Body   *BlockStmt
+		// IsLambda reports whether this function literal originated
+		// from the Go# lambda syntax.
+		IsLambda bool
+
+		// Arrow is the position of the lambda arrow (=>).
+		// It is NoPos for ordinary function literals.
+		Arrow token.Pos
 	}
 
 	// A CompositeLit node represents a composite literal.
@@ -436,11 +437,6 @@ type (
 		Value Expr
 	}
 )
-
-func (n *LambdaExpr) Pos() token.Pos { return n.Params.Opening }
-func (n *LambdaExpr) End() token.Pos { return n.Body.End() }
-func (n *LambdaExpr) String() string { return "lambda" }
-func (*LambdaExpr) exprNode()        {}
 
 // The direction of a channel type is indicated by a bit
 // mask including one or both of the following constants.
