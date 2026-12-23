@@ -435,7 +435,16 @@ func (p *parser) fileOrNil() *File {
 			p.syntaxError("imports must appear before other declarations")
 		}
 		prev = p.tok
+		if p.tok == _Name && p.lit == "extension" {
+			p.next()
+			f.DeclList = append(f.DeclList, p.extensionDecl()...)
 
+			if p.tok != _EOF && !p.got(_Semi) {
+				p.syntaxError("after top level declaration")
+				p.advance(_Import, _Const, _Type, _Var, _Func)
+			}
+			continue
+		}
 		switch p.tok {
 		case _Import:
 			p.next()
@@ -495,6 +504,47 @@ func (p *parser) fileOrNil() *File {
 func isEmptyFuncDecl(dcl Decl) bool {
 	f, ok := dcl.(*FuncDecl)
 	return ok && f.Body == nil
+}
+
+func (p *parser) extensionDecl() []Decl {
+	var decls []Decl
+
+	p.want(_Lparen)
+	receivers := p.paramList(nil, nil, _Rparen, false, false)
+
+	var recv *Field
+	if len(receivers) != 1 {
+		p.syntaxError("extension declaration must have exactly one receiver")
+	} else {
+		recv = receivers[0]
+	}
+
+	p.want(_Lbrace)
+
+	for p.tok != _EOF && p.tok != _Rbrace {
+		if p.tok == _Func {
+			p.next()
+
+			d := p.funcDeclOrNil()
+			if d != nil {
+				if d.Recv != nil {
+					p.syntaxError("extension method must not declare its own receiver")
+				}
+
+				d.Recv = recv
+				d.IsExtension = true
+				decls = append(decls, d)
+			}
+		} else {
+			p.syntaxError("expected method declaration in extension block")
+			p.advance(_Func, _Rbrace)
+		}
+
+		p.got(_Semi)
+	}
+
+	p.want(_Rbrace)
+	return decls
 }
 
 // ----------------------------------------------------------------------------

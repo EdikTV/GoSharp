@@ -435,3 +435,55 @@ func TestUnpackListExprAllocs(t *testing.T) {
 		errorf("UnpackListExpr allocated %v times", allocs)
 	}
 }
+
+func TestExtensionDeclParsing(t *testing.T) {
+	const src = `package p
+
+func test() {
+	extension := "hello"
+	_ = extension
+}
+
+extension(str string) {
+	func Length() int {
+		return len(str)
+	}
+}
+`
+
+	file, err := Parse(
+		NewFileBase("extension_test.go"),
+		strings.NewReader(src),
+		nil,
+		nil,
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(file.DeclList) != 2 {
+		t.Fatalf("got %d declarations, want 2", len(file.DeclList))
+	}
+
+	d, ok := file.DeclList[1].(*FuncDecl)
+	if !ok {
+		t.Fatalf("got %T, want *FuncDecl", file.DeclList[1])
+	}
+
+	if !d.IsExtension {
+		t.Fatal("IsExtension is false")
+	}
+
+	if d.Recv == nil {
+		t.Fatal("extension receiver is nil")
+	}
+
+	if d.Recv.Name == nil || d.Recv.Name.Value != "str" {
+		t.Fatalf("incorrect receiver: got %v", d.Recv)
+	}
+
+	if d.Name.Value != "Length" {
+		t.Fatalf("got method name %q, want Length", d.Name.Value)
+	}
+}

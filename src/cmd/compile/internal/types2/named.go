@@ -546,10 +546,9 @@ func (t *Named) SetUnderlying(u Type) {
 }
 
 // AddMethod adds method m unless it is already in the method list.
-// The method must be in the same package as t, and t must not have
-// type arguments.
+// Methods may be declared in a package other than t's package.
+// t must not have type arguments.
 func (t *Named) AddMethod(m *Func) {
-	assert(samePkg(t.obj.pkg, m.pkg))
 	assert(t.inst == nil)
 	t.unpack()
 	if t.methodIndex(m.name, false) < 0 {

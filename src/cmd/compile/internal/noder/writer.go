@@ -3023,8 +3023,16 @@ func (w *writer) pkgDecl(decl syntax.Decl) {
 		}
 
 		if recv := sig.Recv(); recv != nil {
+			base := recvBase(recv)
+
 			w.Code(declMethod)
-			w.typ(recvBase(recv))
+			w.typ(base)
+
+			if base.Obj().Pkg() != w.p.curpkg {
+				w.pkgObjs(decl.Name)
+				w.param(recv)
+			}
+
 			w.selector(obj)
 			break
 		}
