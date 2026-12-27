@@ -214,9 +214,11 @@ func (check *Checker) collectObjects() {
 	}
 
 	type methodInfo struct {
-		obj  *Func        // method
-		ptr  bool         // true if pointer receiver
-		recv *syntax.Name // receiver type name
+		obj         *Func
+		ptr         bool
+		recv        *syntax.Name
+		file        *Scope
+		isExtension bool
 	}
 	var methods []methodInfo // collected methods with valid receivers and non-blank _ names
 
@@ -455,7 +457,13 @@ func (check *Checker) collectObjects() {
 					// methods with blank _ names are never found; no need to collect any
 					// of them. They will still be type-checked with all the other functions.
 					if recv, _ := base.(*syntax.Name); recv != nil && name != "_" {
-						methods = append(methods, methodInfo{obj, ptr, recv})
+						methods = append(methods, methodInfo{
+							obj:         obj,
+							ptr:         ptr,
+							recv:        recv,
+							file:        fileScope,
+							isExtension: s.IsExtension,
+						})
 					}
 					_ = tparam0 != nil && check.verifyVersionf(tparam0, go1_27, "generic method")
 					check.recordDef(s.Name, obj)
@@ -505,7 +513,7 @@ func (check *Checker) collectObjects() {
 	for i := range methods {
 		m := &methods[i]
 		// Determine the receiver base type and associate m with it.
-		ptr, base := check.resolveBaseTypeName(m.ptr, m.recv)
+		ptr, base := check.resolveBaseTypeName(m.ptr, m.recv, m.file, m.isExtension)
 		if base != nil {
 			m.obj.hasPtrRecv_ = ptr
 			check.methods[base] = append(check.methods[base], m.obj)
@@ -576,69 +584,78 @@ func (check *Checker) unpackRecv(rtyp syntax.Expr, unpackParams bool) (ptr bool,
 // in package scope, and there can be at most one pointer indirection. Traversals
 // through generic alias types are not permitted. If no such type name exists, the
 // returned base is nil.
-func (check *Checker) resolveBaseTypeName(ptr bool, name *syntax.Name) (ptr_ bool, base *TypeName) {
-	// Algorithm: Starting from name, which is expected to denote a type,
-	// we follow that type through non-generic alias declarations until
-	// we reach a non-alias type name.
+func (check *Checker) resolveBaseTypeName(ptr bool, name *syntax.Name, fileScope *Scope, isExtension bool) (ptr_ bool, base *TypeName) {
+	// Follow the type through non-generic alias declarations
+	// until we reach a non-alias type name.
 	var seen map[*TypeName]bool
+
 	for name != nil {
-		// name must denote an object found in the current package scope
-		// (note that dot-imported objects are not in the package scope!)
-		obj := check.pkg.scope.Lookup(name.Value)
+		// First look in the file scope (dot-imported objects),
+		// then in the package scope.
+		obj := fileScope.Lookup(name.Value)
+		if obj == nil {
+			obj = check.pkg.scope.Lookup(name.Value)
+		}
 		if obj == nil {
 			break
 		}
 
-		// the object must be a type name...
+		// The object must be a type name.
 		tname, _ := obj.(*TypeName)
 		if tname == nil {
 			break
 		}
 
-		// ... which we have not seen before
+		// We must not visit the same type more than once.
 		if seen[tname] {
 			break
 		}
 
-		// we're done if tdecl describes a defined type (not an alias)
-		tdecl := check.objMap[tname].tdecl // must exist for objects in package scope
+		// Imported types are not present in check.objMap.
+		// Resolve imported aliases directly through their type.
+		if tname.pkg != check.pkg {
+			if tname.pkg == nil {
+				break
+			}
+
+			if named := asNamed(Unalias(tname.typ)); named != nil {
+				return ptr, named.obj
+			}
+
+			break
+		}
+
+		// For locally declared types, the declaration must exist.
+		tdecl := check.objMap[tname].tdecl
 		if !tdecl.Alias {
 			return ptr, tname
 		}
 
-		// an alias must not be generic
-		// (importantly, we must not collect such methods - was https://go.dev/issue/70417)
+		// Generic aliases cannot be used as receiver base types.
 		if tdecl.TParamList != nil {
 			break
 		}
 
-		// otherwise, remember this type name and continue resolving
 		if seen == nil {
 			seen = make(map[*TypeName]bool)
 		}
 		seen[tname] = true
 
-		// The syntax parser strips unnecessary parentheses; call Unparen for consistency with go/types.
 		typ := syntax.Unparen(tdecl.Type)
 
-		// dereference a pointer type
+		// Dereference a pointer type.
 		if pexpr, _ := typ.(*syntax.Operation); pexpr != nil && pexpr.Op == syntax.Mul && pexpr.Y == nil {
-			// if we've already seen a pointer, we're done
 			if ptr {
 				break
 			}
+
 			ptr = true
-			typ = syntax.Unparen(pexpr.X) // continue with pointer base type
+			typ = syntax.Unparen(pexpr.X)
 		}
 
-		// After dereferencing, typ must be a locally defined type name.
-		// Referring to other packages (qualified identifiers) or going
-		// through instantiated types (index expressions) is not permitted,
-		// so we can ignore those.
 		name, _ = typ.(*syntax.Name)
 	}
 
-	// no base type found
 	return false, nil
 }
 
@@ -700,10 +717,15 @@ func (check *Checker) packageObjects() {
 		}
 	}
 
-	// At this point we may have a non-empty check.methods map; this means that not all
-	// entries were deleted at the end of typeDecl because the respective receiver base
-	// types were not found. In that case, an error was reported when declaring those
-	// methods. We can now safely discard this map.
+	// Register methods whose receiver types belong to imported packages.
+	// All method declarations have been type-checked by this point.
+	for obj := range check.methods {
+		if obj.pkg != check.pkg {
+			check.collectMethods(obj)
+		}
+	}
+
+	// Remaining entries belong to unresolved receiver types.
 	check.methods = nil
 }
 
@@ -742,6 +764,16 @@ func (check *Checker) errorUnusedPkg(obj *PkgName) {
 	} else {
 		check.softErrorf(obj, UnusedImport, "%q imported as %s and not used", path, obj.name)
 	}
+}
+
+// findPkgName returns the PkgName for the given imported package, or nil if not found.
+func (check *Checker) findPkgName(imported *Package) *PkgName {
+	for _, pkgName := range check.imports {
+		if pkgName.imported == imported {
+			return pkgName
+		}
+	}
+	return nil
 }
 
 // dir makes a good-faith attempt to return the directory

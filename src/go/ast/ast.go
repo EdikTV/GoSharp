@@ -322,8 +322,16 @@ type (
 
 	// A FuncLit node represents a function literal.
 	FuncLit struct {
-		Type *FuncType  // function type
-		Body *BlockStmt // function body
+		Type *FuncType
+		Body *BlockStmt
+
+		// IsLambda reports whether this function literal originated
+		// from the Go# lambda syntax.
+		IsLambda bool
+
+		// Arrow is the position of the lambda arrow (=>).
+		// It is NoPos for ordinary function literals.
+		Arrow token.Pos
 	}
 
 	// A CompositeLit node represents a composite literal.

@@ -76,6 +76,8 @@ const (
 	NEQ      // !=
 	LEQ      // <=
 	GEQ      // >=
+	IS       // is
+	IS_NOT   // is not
 	DEFINE   // :=
 	ELLIPSIS // ...
 
@@ -90,6 +92,7 @@ const (
 	RBRACE    // }
 	SEMICOLON // ;
 	COLON     // :
+	LAMBDA    // =>
 	operator_end
 
 	keyword_beg
@@ -185,6 +188,8 @@ var tokens = [...]string{
 	NEQ:      "!=",
 	LEQ:      "<=",
 	GEQ:      ">=",
+	IS:       "is",
+	IS_NOT:   "is not",
 	DEFINE:   ":=",
 	ELLIPSIS: "...",
 
@@ -199,6 +204,7 @@ var tokens = [...]string{
 	RBRACE:    "}",
 	SEMICOLON: ";",
 	COLON:     ":",
+	LAMBDA:    "=>",
 
 	BREAK:    "break",
 	CASE:     "case",
@@ -269,7 +275,7 @@ func (op Token) Precedence() int {
 		return 1
 	case LAND:
 		return 2
-	case EQL, NEQ, LSS, LEQ, GTR, GEQ:
+	case EQL, NEQ, LSS, LEQ, GTR, GEQ, IS, IS_NOT:
 		return 3
 	case ADD, SUB, OR, XOR:
 		return 4

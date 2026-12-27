@@ -23,14 +23,15 @@ type Signature struct {
 	// and store it in the Func Object) because when type-checking a function
 	// literal we call the general type checker which returns a general Type.
 	// We then unpack the *Signature and use the scope for the literal body.
-	rparams  *TypeParamList // receiver type parameters from left to right, or nil
-	tparams  *TypeParamList // type parameters from left to right, or nil
-	scope    *Scope         // function scope for package-local and non-instantiated signatures; nil otherwise
-	recv     *Var           // nil if not a method
-	recvold  *Var           // receiver dropped via method selection; or nil
-	params   *Tuple         // (incoming) parameters from left to right; or nil
-	results  *Tuple         // (outgoing) results from left to right; or nil
-	variadic bool           // true if the last parameter's type is of the form ...T
+	rparams      *TypeParamList // receiver type parameters from left to right, or nil
+	tparams      *TypeParamList // type parameters from left to right, or nil
+	scope        *Scope         // function scope for package-local and non-instantiated signatures; nil otherwise
+	recv         *Var           // nil if not a method
+	recvold      *Var           // receiver dropped via method selection; or nil
+	params       *Tuple         // (incoming) parameters from left to right; or nil
+	results      *Tuple         // (outgoing) results from left to right; or nil
+	variadic     bool           // true if the last parameter's type is of the form ...T
+	inferResults bool
 
 	// If recvold is the sentinel value [methExpr], then recvold should
 	// instead be sourced from params[0]. Otherwise, recvold points to

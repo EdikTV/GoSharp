@@ -517,21 +517,44 @@ func (check *Checker) stmt(ctxt stmtContext, s syntax.Stmt) {
 		check.suspendedCall(kind, s.Call)
 
 	case *syntax.ReturnStmt:
+		results := syntax.UnpackListExpr(s.Results)
+
+		// Infer result types for standalone lambdas.
+		if check.sig.inferResults {
+			check.sig.inferResults = false
+
+			rhs := check.exprList(results)
+			vars := make([]*Var, len(rhs))
+
+			for i, x := range rhs {
+				if !x.isValid() {
+					return
+				}
+
+				// Default untyped values and reject untyped nil.
+				check.assignment(x, nil, "return statement")
+				if !x.isValid() {
+					return
+				}
+
+				vars[i] = newVar(ResultVar, s.Pos(), check.pkg, "", x.typ())
+			}
+
+			check.sig.results = NewTuple(vars...)
+			return
+		}
+
 		res := check.sig.results
+
 		// Return with implicit results allowed for function with named results.
 		// (If one is named, all are named.)
-		results := syntax.UnpackListExpr(s.Results)
 		if len(results) == 0 && res.Len() > 0 && res.vars[0].name != "" {
-			// spec: "Implementation restriction: A compiler may disallow an empty expression
-			// list in a "return" statement if a different entity (constant, type, or variable)
-			// with the same name as a result parameter is in scope at the place of the return."
 			for _, obj := range res.vars {
 				if alt := check.lookup(obj.name); alt != nil && alt != obj {
 					err := check.newError(OutOfScopeResult)
 					err.addf(s, "result parameter %s not in scope at return", obj.name)
 					err.addf(alt, "inner declaration of %s", obj)
 					err.report()
-					// ok to continue
 				}
 			}
 		} else {

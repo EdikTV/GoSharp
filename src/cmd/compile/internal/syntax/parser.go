@@ -435,7 +435,16 @@ func (p *parser) fileOrNil() *File {
 			p.syntaxError("imports must appear before other declarations")
 		}
 		prev = p.tok
+		if p.tok == _Name && p.lit == "extension" {
+			p.next()
+			f.DeclList = append(f.DeclList, p.extensionDecl()...)
 
+			if p.tok != _EOF && !p.got(_Semi) {
+				p.syntaxError("after top level declaration")
+				p.advance(_Import, _Const, _Type, _Var, _Func)
+			}
+			continue
+		}
 		switch p.tok {
 		case _Import:
 			p.next()
@@ -495,6 +504,47 @@ func (p *parser) fileOrNil() *File {
 func isEmptyFuncDecl(dcl Decl) bool {
 	f, ok := dcl.(*FuncDecl)
 	return ok && f.Body == nil
+}
+
+func (p *parser) extensionDecl() []Decl {
+	var decls []Decl
+
+	p.want(_Lparen)
+	receivers := p.paramList(nil, nil, _Rparen, false, false)
+
+	var recv *Field
+	if len(receivers) != 1 {
+		p.syntaxError("extension declaration must have exactly one receiver")
+	} else {
+		recv = receivers[0]
+	}
+
+	p.want(_Lbrace)
+
+	for p.tok != _EOF && p.tok != _Rbrace {
+		if p.tok == _Func {
+			p.next()
+
+			d := p.funcDeclOrNil()
+			if d != nil {
+				if d.Recv != nil {
+					p.syntaxError("extension method must not declare its own receiver")
+				}
+
+				d.Recv = recv
+				d.IsExtension = true
+				decls = append(decls, d)
+			}
+		} else {
+			p.syntaxError("expected method declaration in extension block")
+			p.advance(_Func, _Rbrace)
+		}
+
+		p.got(_Semi)
+	}
+
+	p.want(_Rbrace)
+	return decls
 }
 
 // ----------------------------------------------------------------------------
@@ -1048,6 +1098,37 @@ func (p *parser) operand(keep_parens bool) Expr {
 
 	case _Lparen:
 		pos := p.pos()
+
+		if p.lambdaAhead() {
+			p.next() // consume '('
+
+			params := p.lambdaParamList()
+
+			p.want(_Rparen)
+			p.want(_Lambda)
+
+			funcType := new(FuncType)
+			funcType.pos = pos
+			funcType.ParamList = params
+
+			funcLit := new(FuncLit)
+			funcLit.pos = pos
+			funcLit.Type = funcType
+			funcLit.IsLambda = true
+
+			if p.tok == _Lbrace {
+				p.xnest++
+				funcLit.Body = p.funcBody()
+				p.xnest--
+			} else {
+				p.syntaxError("expected lambda body block")
+				funcLit.Body = new(BlockStmt)
+				funcLit.Body.pos = p.pos()
+			}
+
+			return funcLit
+		}
+
 		p.next()
 		p.xnest++
 		x := p.expr()
@@ -1060,8 +1141,8 @@ func (p *parser) operand(keep_parens bool) Expr {
 		//
 		// Parentheses are not permitted around T in a composite
 		// literal T{}. If the next token is a {, assume x is a
-		// composite literal type T (it may not be, { could be
-		// the opening brace of a block, but we don't know yet).
+		// composite literal type T (it may not be, { could
+		// be the opening brace of a block, but we don't know yet).
 		if p.tok == _Lbrace {
 			keep_parens = true
 		}
@@ -1108,6 +1189,57 @@ func (p *parser) operand(keep_parens bool) Expr {
 	// type may be a qualified identifier which is handled by pexpr
 	// (together with selector expressions), complits are parsed there
 	// as well (operand is only called from pexpr).
+}
+
+func (p *parser) lambdaAhead() bool {
+	paren := 0
+	bracket := 0
+	brace := 0
+
+	for i := 0; ; i++ {
+		tok := p.peek(i)
+
+		switch tok {
+
+		case _EOF:
+			return false
+
+		case _Semi:
+			if paren == 0 && bracket == 0 && brace == 0 {
+				return false
+			}
+		case _Lparen:
+			paren++
+
+		case _Rparen:
+			if paren == 0 && bracket == 0 && brace == 0 {
+				return p.peek(i+1) == _Lambda
+			}
+			if paren > 0 {
+				paren--
+			} else {
+				return false
+			}
+
+		case _Lbrack:
+			bracket++
+
+		case _Rbrack:
+			if bracket == 0 {
+				return false
+			}
+			bracket--
+
+		case _Lbrace:
+			brace++
+
+		case _Rbrace:
+			if brace == 0 {
+				return false
+			}
+			brace--
+		}
+	}
 }
 
 // pexpr parses a PrimaryExpr.
@@ -2165,6 +2297,48 @@ func (p *parser) paramList(name *Name, typ Expr, close token, requireNames, dddo
 	return
 }
 
+func (p *parser) lambdaParamList() (list []*Field) {
+	if trace {
+		defer p.trace("lambdaParamList")()
+	}
+
+	named := false
+	typed := false
+
+	for p.tok != _Rparen && p.tok != _EOF {
+		if p.tok != _Name {
+			p.syntaxError("expected lambda parameter name")
+			p.advance(_Comma, _Rparen)
+			break
+		}
+
+		name := p.name()
+
+		par := new(Field)
+		par.pos = name.pos
+		par.Name = name
+
+		if p.tok != _Comma && p.tok != _Rparen {
+			par.Type = p.type_()
+			typed = true
+		} else {
+			named = true
+		}
+
+		list = append(list, par)
+
+		if !p.got(_Comma) {
+			break
+		}
+	}
+
+	if named && typed {
+		p.syntaxError("lambda parameters must either all have types or none have types")
+	}
+
+	return list
+}
+
 func (p *parser) badExpr() *BadExpr {
 	b := new(BadExpr)
 	b.pos = p.pos()
@@ -2797,7 +2971,6 @@ func (p *parser) name() *Name {
 	p.advance()
 	return n
 }
-
 
 // IdentifierList = identifier { "," identifier } .
 // The first name must be provided.

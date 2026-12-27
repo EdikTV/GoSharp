@@ -332,7 +332,7 @@ func (check *Checker) typInternal(e0 syntax.Expr, def *TypeName) (T Type) {
 
 	case *syntax.FuncType:
 		typ := new(Signature)
-		check.funcType(typ, nil, nil, e)
+		check.funcType(typ, nil, nil, e, false)
 		return typ
 
 	case *syntax.InterfaceType:

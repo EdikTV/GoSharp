@@ -360,17 +360,16 @@ func (p *printer) parameters(fields *ast.FieldList, mode paramMode) {
 			}
 			// parameter names
 			if len(par.Names) > 0 {
-				// Very subtle: If we indented before (ws == ignore), identList
-				// won't indent again. If we didn't (ws == indent), identList will
-				// indent if the identList spans multiple lines, and it will outdent
-				// again at the end (and still ws == indent). Thus, a subsequent indent
-				// by a linebreak call after a type, or in the next multi-line identList
-				// will do the right thing.
 				p.identList(par.Names, ws == indent)
-				p.print(blank)
 			}
-			// parameter type
-			p.expr(stripParensAlways(par.Type))
+
+			if par.Type != nil {
+				if len(par.Names) > 0 {
+					p.print(blank)
+				}
+
+				p.expr(stripParensAlways(par.Type))
+			}
 			prevLine = parLineEnd
 		}
 
@@ -870,12 +869,19 @@ func (p *printer) expr1(expr ast.Expr, prec1, depth int) {
 		p.print(x)
 
 	case *ast.FuncLit:
-		p.setPos(x.Type.Pos())
-		p.print(token.FUNC)
-		// See the comment in funcDecl about how the header size is computed.
-		startCol := p.out.Column - len("func")
-		p.signature(x.Type)
-		p.funcBody(p.distanceFrom(x.Type.Pos(), startCol), blank, x.Body)
+		if x.IsLambda {
+			p.signature(x.Type)
+			p.setPos(x.Arrow)
+			p.print(blank, token.LAMBDA, blank)
+			p.block(x.Body, 1)
+		} else {
+			p.setPos(x.Type.Pos())
+			p.print(token.FUNC)
+
+			startCol := p.out.Column - len("func")
+			p.signature(x.Type)
+			p.funcBody(p.distanceFrom(x.Type.Pos(), startCol), blank, x.Body)
+		}
 
 	case *ast.ParenExpr:
 		if _, hasParens := x.X.(*ast.ParenExpr); hasParens {

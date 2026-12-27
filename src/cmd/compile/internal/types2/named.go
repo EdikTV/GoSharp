@@ -546,15 +546,31 @@ func (t *Named) SetUnderlying(u Type) {
 }
 
 // AddMethod adds method m unless it is already in the method list.
-// The method must be in the same package as t, and t must not have
-// type arguments.
+// Methods may be declared in a package other than t's package.
+// t must not have type arguments.
 func (t *Named) AddMethod(m *Func) {
-	assert(samePkg(t.obj.pkg, m.pkg))
 	assert(t.inst == nil)
 	t.unpack()
 	if t.methodIndex(m.name, false) < 0 {
 		t.methods = append(t.methods, m)
 	}
+}
+
+// AddExtensionMethod adds extension method m to t unless a method with the
+// same name already exists. In the latter case, the conflict is recorded
+// on the existing method (and reported when the conflicting name is used)
+// and the existing method is returned.
+func (t *Named) AddExtensionMethod(m *Func) *Func {
+	assert(t.inst == nil)
+	t.unpack()
+	if i := t.methodIndex(m.name, false); i >= 0 {
+		alt := t.Method(i)
+		alt.extensionConflict = m
+		return alt
+	}
+	m.isExtension = true
+	t.methods = append(t.methods, m)
+	return nil
 }
 
 // methodIndex returns the index of the method with the given name.
@@ -699,6 +715,17 @@ func (n *Named) lookupMethod(pkg *Package, name string, foldCase bool) (int, *Fu
 			return i, n.Method(i)
 		}
 	}
+
+	// Extension methods are visible regardless of the receiver type's package,
+	// but non-exported extension methods are only visible in the package that
+	// declares them.
+	if i := n.Origin().methodIndex(name, foldCase); i >= 0 {
+		method := n.Method(i)
+		if method.isExtension && samePkg(method.pkg, pkg) {
+			return i, method
+		}
+	}
+
 	return -1, nil
 }
 

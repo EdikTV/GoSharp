@@ -586,35 +586,49 @@ func (check *Checker) declareTypeParam(name *syntax.Name, scopePos syntax.Pos) *
 }
 
 func (check *Checker) collectMethods(obj *TypeName) {
-	// get associated methods
-	// (Checker.collectObjects only collects methods with non-blank names;
-	// Checker.resolveBaseTypeName ensures that obj is not an alias name
-	// if it has attached methods.)
 	methods := check.methods[obj]
 	if methods == nil {
 		return
 	}
 	delete(check.methods, obj)
-	assert(!check.objMap[obj].tdecl.Alias) // don't use TypeName.IsAlias (requires fully set up object)
 
-	// use an objset to check for name conflicts
-	var mset objset
+	// Locally declared types must not be aliases.
+	// Imported types are not present in check.objMap.
+	if info := check.objMap[obj]; info != nil {
+		assert(info.tdecl != nil && !info.tdecl.Alias)
+	}
 
-	// spec: "If the base type is a struct type, the non-blank method
-	// and field names must be distinct."
-	base := asNamed(obj.typ) // shouldn't fail but be conservative
+	base := asNamed(obj.typ)
 	if base != nil {
-		assert(base.TypeArgs().Len() == 0) // collectMethods should not be called on an instantiated type
+		assert(base.TypeArgs().Len() == 0)
 
-		// See go.dev/issue/52529: we must delay the expansion of underlying here, as
-		// base may not be fully set-up.
 		check.later(func() {
 			check.checkFieldUniqueness(base)
 		}).describef(obj, "verifying field uniqueness for %v", base)
+	}
 
-		// Checker.Files may be called multiple times; additional package files
-		// may add methods to already type-checked types. Add pre-existing methods
-		// so that we can detect redeclarations.
+	// Extension methods on imported types are attached by name, and a
+	// conflict is recorded on the type so that it is reported as an
+	// ambiguous selector if the conflicting name is used.
+	if base != nil && obj.pkg != check.pkg {
+		for _, m := range methods {
+			assert(m.name != "_")
+			m.isExtension = true
+			if alt := base.AddExtensionMethod(m); alt != nil {
+				if alt.Pos().IsKnown() {
+					check.errorf(m.pos, DuplicateMethod, "ambiguous extension method %s.%s: method already declared at %v", obj.Name(), m.name, alt.Pos())
+				} else {
+					check.errorf(m.pos, DuplicateMethod, "ambiguous extension method %s.%s: method already declared", obj.Name(), m.name)
+				}
+			}
+		}
+		return
+	}
+
+	// Use an objset to check for name conflicts.
+	var mset objset
+	if base != nil {
+		// Include methods already attached to the type.
 		for i := 0; i < base.NumMethods(); i++ {
 			m := base.Method(i)
 			assert(m.name != "_")
@@ -622,11 +636,11 @@ func (check *Checker) collectMethods(obj *TypeName) {
 		}
 	}
 
-	// add valid methods
+	// Add valid methods.
 	for _, m := range methods {
-		// spec: "For a base type, the non-blank names of methods bound
-		// to it must be unique."
 		assert(m.name != "_")
+
+		// Method names must be unique. Signature comparison is not needed.
 		if alt := mset.insert(m); alt != nil {
 			if alt.Pos().IsKnown() {
 				check.errorf(m.pos, DuplicateMethod, "method %s.%s already declared at %v", obj.Name(), m.name, alt.Pos())
@@ -682,13 +696,15 @@ func (check *Checker) funcDecl(obj *Func, decl *declInfo) {
 	obj.typ = sig // guard against cycles
 
 	fdecl := decl.fdecl
-	check.funcType(sig, fdecl.Recv, fdecl.TParamList, fdecl.Type)
+	check.funcType(sig, fdecl.Recv, fdecl.TParamList, fdecl.Type, fdecl.IsExtension)
 
 	if fdecl.Pragma != nil {
 		if p, ok := fdecl.Pragma.(interface{ Nointerface() bool }); ok && p.Nointerface() {
 			obj.nointerface = true
 		}
 	}
+
+	obj.isExtension = fdecl.IsExtension
 
 	// Set the scope's extent to the complete "func (...) { ... }"
 	// so that Scope.Innermost works correctly.

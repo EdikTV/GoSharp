@@ -541,6 +541,37 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.suspendedCall("defer", s.Call)
 
 	case *ast.ReturnStmt:
+		if check.sig.inferResults {
+			rhs := check.exprList(s.Results)
+
+			check.sig.inferResults = false
+
+			vars := make([]*Var, len(rhs))
+
+			for i, x := range rhs {
+				if !x.isValid() {
+					return
+				}
+
+				// Default untyped constants before recording result types.
+				check.assignment(x, nil, "return statement")
+				if !x.isValid() {
+					return
+				}
+
+				vars[i] = newVar(
+					ResultVar,
+					s.Pos(),
+					check.pkg,
+					"",
+					x.typ(),
+				)
+			}
+
+			check.sig.results = NewTuple(vars...)
+			return
+		}
+
 		res := check.sig.results
 		// Return with implicit results allowed for function with named results.
 		// (If one is named, all are named.)

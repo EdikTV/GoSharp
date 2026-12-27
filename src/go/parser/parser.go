@@ -1484,13 +1484,7 @@ func (p *parser) parseOperand() ast.Expr {
 		return x
 
 	case token.LPAREN:
-		lparen := p.pos
-		p.next()
-		p.exprLev++
-		x := p.parseRhs() // types may be parenthesized: (some type)
-		p.exprLev--
-		rparen := p.expect(token.RPAREN)
-		return &ast.ParenExpr{Lparen: lparen, X: x, Rparen: rparen}
+		return p.parseLambdaOrParen()
 
 	case token.FUNC:
 		return p.parseFuncTypeOrLit()
@@ -1889,11 +1883,11 @@ func (p *parser) parseBinaryExpr(x ast.Expr, prec1 int) ast.Expr {
 		// как оператор сравнения. Приоритет — как у ==/!= (3).
 		if p.tok == token.IDENT && p.lit == "is" && prec1 <= 3 {
 			pos := p.pos
-			p.next() // съедаем "is"
-			op := token.EQL
+			p.next()       // съедаем "is"
+			op := token.IS // <-- ИЗМЕНЕНО ЗДЕСЬ
 			if p.tok == token.IDENT && p.lit == "not" {
-				p.next() // съедаем "not"
-				op = token.NEQ
+				p.next()          // съедаем "not"
+				op = token.IS_NOT // <-- ИЗМЕНЕНО ЗДЕСЬ
 			}
 			// Правый операнд парсим с приоритетом 4, чтобы
 			// "a is b + c" читалось как "a is (b + c)".
@@ -2803,12 +2797,12 @@ func (p *parser) parseFuncDecl() *ast.FuncDecl {
 
 	doc := p.leadComment
 	var pos token.Pos
-if p.tok == token.IDENT && p.lit == "void" {
-    pos = p.pos
-    p.next()
-} else {
-    pos = p.expect(token.FUNC)
-}
+	if p.tok == token.IDENT && p.lit == "void" {
+		pos = p.pos
+		p.next()
+	} else {
+		pos = p.expect(token.FUNC)
+	}
 
 	var recv *ast.FieldList
 	if p.tok == token.LPAREN {
@@ -2872,13 +2866,13 @@ func (p *parser) parseDecl(sync map[token.Token]bool) ast.Decl {
 	case token.TYPE:
 		f = p.parseTypeSpec
 
-		case token.FUNC, token.IDENT:
-    if p.tok == token.IDENT && p.lit != "void" {
-        p.error(p.pos, "non-declaration statement outside function body")
-        p.next()
-        return nil
-    }
-    return p.parseFuncDecl()
+	case token.FUNC, token.IDENT:
+		if p.tok == token.IDENT && p.lit != "void" {
+			p.error(p.pos, "non-declaration statement outside function body")
+			p.next()
+			return nil
+		}
+		return p.parseFuncDecl()
 
 	default:
 		pos := p.pos
@@ -2983,5 +2977,201 @@ func packIndexExpr(x ast.Expr, lbrack token.Pos, exprs []ast.Expr, rbrack token.
 			Indices: exprs,
 			Rbrack:  rbrack,
 		}
+	}
+}
+
+// isLambdaStart проверяет, является ли конструкция,
+// начинающаяся с текущей '(',
+// лямбда-выражением.
+//
+// Используем копию текущего сканера, чтобы посмотреть,
+// какой токен находится после соответствующей закрывающей ')',
+// не изменяя состояние основного парсера.
+func (p *parser) isLambdaStart() bool {
+	if p.tok != token.LPAREN {
+		return false
+	}
+
+	s := p.scanner
+	depth := 1
+
+	for {
+		_, tok, _ := s.Scan()
+
+		if tok == token.EOF {
+			return false
+		}
+
+		if tok == token.COMMENT {
+			continue
+		}
+
+		switch tok {
+		case token.LPAREN:
+			depth++
+
+		case token.RPAREN:
+			depth--
+
+			if depth == 0 {
+				// Ищем первый токен после закрывающей скобки.
+				for {
+					_, nextTok, _ := s.Scan()
+
+					if nextTok == token.COMMENT {
+						continue
+					}
+
+					return nextTok == token.LAMBDA
+				}
+			}
+		}
+	}
+}
+
+// lambdaParamTypeStart проверяет, может ли текущий токен
+// начинать тип параметра лямбда-выражения.
+func lambdaParamTypeStart(tok token.Token) bool {
+	switch tok {
+	case token.IDENT,
+		token.MUL,
+		token.ARROW,
+		token.FUNC,
+		token.CHAN,
+		token.MAP,
+		token.STRUCT,
+		token.INTERFACE,
+		token.LBRACK,
+		token.LPAREN,
+		token.ELLIPSIS:
+		return true
+	}
+
+	return false
+}
+
+// parseLambdaOrParen разбирает либо обычное выражение
+// в скобках, либо лямбда-выражение.
+func (p *parser) parseLambdaOrParen() ast.Expr {
+	// Если после соответствующей ')' нет =>,
+	// разбираем обычное выражение в скобках.
+	if !p.isLambdaStart() {
+		lparen := p.expect(token.LPAREN)
+
+		if p.tok == token.RPAREN {
+			rparen := p.expect(token.RPAREN)
+			p.error(lparen, "empty parenthesized expression")
+			return &ast.BadExpr{
+				From: lparen,
+				To:   rparen + 1,
+			}
+		}
+
+		p.exprLev++
+		x := p.parseRhs()
+		p.exprLev--
+
+		rparen := p.expect(token.RPAREN)
+
+		return &ast.ParenExpr{
+			Lparen: lparen,
+			X:      x,
+			Rparen: rparen,
+		}
+	}
+
+	// Начинается лямбда.
+	lparen := p.expect(token.LPAREN)
+
+	var params []*ast.Field
+
+	// Пустой список параметров: () =>
+	if p.tok != token.RPAREN {
+
+		if p.tok != token.IDENT {
+			p.errorExpected(p.pos, "lambda parameter name")
+			p.advance(exprEnd)
+		} else {
+			name := p.parseIdent()
+
+			// Определяем, указал ли разработчик
+			// тип параметра явно.
+			if lambdaParamTypeStart(p.tok) {
+				typ := p.parseType()
+
+				// Используем существующий механизм
+				// разбора параметров Go.
+				params = p.parseParameterList(
+					name,
+					typ,
+					token.RPAREN,
+					true,
+				)
+
+			} else {
+				// Неявно типизированные параметры.
+				// Типы будут выведены позднее
+				// из ожидаемой сигнатуры функции.
+				params = append(params, &ast.Field{
+					Names: []*ast.Ident{name},
+				})
+
+				for p.tok == token.COMMA {
+					p.next()
+
+					// Разрешаем завершающую запятую.
+					if p.tok == token.RPAREN {
+						break
+					}
+
+					id := p.parseIdent()
+
+					params = append(params, &ast.Field{
+						Names: []*ast.Ident{id},
+					})
+				}
+			}
+		}
+	}
+
+	rparen := p.expect(token.RPAREN)
+
+	arrow := p.expect(token.LAMBDA)
+
+	var body *ast.BlockStmt
+
+	if p.tok == token.LBRACE {
+		// Обычное тело лямбды с фигурными скобками.
+		p.exprLev++
+		body = p.parseBlockStmt()
+		p.exprLev--
+
+	} else {
+		// Выражение после => автоматически превращаем
+		// в тело с одним return.
+		expr := p.parseRhs()
+
+		body = &ast.BlockStmt{
+			List: []ast.Stmt{
+				&ast.ReturnStmt{
+					Return:  expr.Pos(),
+					Results: []ast.Expr{expr},
+				},
+			},
+		}
+	}
+
+	return &ast.FuncLit{
+		Type: &ast.FuncType{
+			Func: token.NoPos,
+			Params: &ast.FieldList{
+				Opening: lparen,
+				List:    params,
+				Closing: rparen,
+			},
+		},
+		Body:     body,
+		IsLambda: true,
+		Arrow:    arrow,
 	}
 }

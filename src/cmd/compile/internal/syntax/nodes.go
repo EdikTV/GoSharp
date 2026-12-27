@@ -109,12 +109,13 @@ type (
 	// func Receiver Name Type { Body }
 	// func Receiver Name Type
 	FuncDecl struct {
-		Pragma     Pragma
-		Recv       *Field // nil means regular function
-		Name       *Name
-		TParamList []*Field // nil means no type parameters
-		Type       *FuncType
-		Body       *BlockStmt // nil means no body (forward declaration)
+		Pragma      Pragma
+		Recv        *Field // nil means regular function
+		Name        *Name
+		TParamList  []*Field // nil means no type parameters
+		Type        *FuncType
+		Body        *BlockStmt // nil means no body (forward declaration)
+		IsExtension bool
 		decl
 	}
 )
@@ -194,8 +195,9 @@ type (
 
 	// func Type { Body }
 	FuncLit struct {
-		Type *FuncType
-		Body *BlockStmt
+		Type     *FuncType
+		Body     *BlockStmt
+		IsLambda bool
 		expr
 	}
 

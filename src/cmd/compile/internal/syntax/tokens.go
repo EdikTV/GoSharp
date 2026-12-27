@@ -24,6 +24,7 @@ const (
 	_AssignOp // op=
 	_IncOp    // opop
 	_Assign   // =
+	_Lambda   // =>
 	_Define   // :=
 	_Arrow    // <-
 	_Star     // *

@@ -61,6 +61,21 @@ func ReadPackage(ctxt *types2.Context, imports map[string]*types2.Package, input
 
 	r.Sync(pkgbits.SyncEOF)
 
+	if r.Version().Has(pkgbits.ExtensionMethods) {
+		er := pr.newReader(pkgbits.SectionMeta, pkgbits.ExtensionMethodsRootIdx, pkgbits.SyncPublic)
+		for i, n := 0, er.Len(); i < n; i++ {
+			typ := er.typ()
+			objPkg, name := er.selector()
+			recv := er.param()
+			sig := er.signature(recv, nil, nil)
+
+			fn := types2.NewFunc(recv.Pos(), objPkg, name, sig)
+			if named, _ := types2.Unalias(typ).(*types2.Named); named != nil {
+				named.AddExtensionMethod(fn)
+			}
+		}
+	}
+
 	pkg.MarkComplete()
 	return pkg
 }

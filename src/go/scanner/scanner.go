@@ -961,7 +961,7 @@ scanAgain:
 		case '>':
 			tok = s.switch4(token.GTR, token.GEQ, '>', token.SHR, token.SHR_ASSIGN)
 		case '=':
-			tok = s.switch2(token.ASSIGN, token.EQL)
+			tok = s.switch3(token.ASSIGN, token.EQL, '>', token.LAMBDA)
 		case '!':
 			tok = s.switch2(token.NOT, token.NEQ)
 		case '&':

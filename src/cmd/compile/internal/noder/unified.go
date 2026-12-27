@@ -25,8 +25,8 @@ import (
 )
 
 // uirVersion is the unified IR version to use for encoding/decoding.
-// Use V5 for generic method index ordering.
-const uirVersion = pkgbits.V5
+// Use V6 for extension methods.
+const uirVersion = pkgbits.V6
 
 // localPkgReader holds the package reader used for reading the local
 // package. It exists so the unified IR linker can refer back to it
@@ -327,9 +327,11 @@ func writePkgStub(m posMap, noders []*noder) string {
 
 	publicRootWriter := pw.newWriter(pkgbits.SectionMeta, pkgbits.SyncPublic)
 	privateRootWriter := pw.newWriter(pkgbits.SectionMeta, pkgbits.SyncPrivate)
+	extRootWriter := pw.newWriter(pkgbits.SectionMeta, pkgbits.SyncPublic)
 
 	assert(publicRootWriter.Idx == pkgbits.PublicRootIdx)
 	assert(privateRootWriter.Idx == pkgbits.PrivateRootIdx)
+	assert(extRootWriter.Idx == pkgbits.ExtensionMethodsRootIdx)
 
 	{
 		w := publicRootWriter
@@ -353,6 +355,34 @@ func writePkgStub(m posMap, noders []*noder) string {
 	{
 		w := privateRootWriter
 		w.pkgInit(noders)
+		w.Flush()
+	}
+
+	{
+		// Export extension methods declared in this package for types
+		// belonging to other packages. Extension methods for local types
+		// are already exported as part of the type declaration.
+		// They are stored as a separate SectionMeta element so that
+		// importers can attach them to the receiver type.
+		var extMethods []*types2.Func
+		for _, m := range pw.extensionMethods {
+			sig := m.Type().(*types2.Signature)
+			if recvBase(sig.Recv()).Obj().Pkg() != pw.curpkg {
+				extMethods = append(extMethods, m)
+			}
+		}
+
+		w := extRootWriter
+		w.Len(len(extMethods))
+		for _, m := range extMethods {
+			sig := m.Type().(*types2.Signature)
+			recv := sig.Recv()
+			w.typ(recvBase(recv))
+			w.selector(m)
+			w.param(recv)
+			w.signature(sig)
+		}
+		w.Sync(pkgbits.SyncEOF)
 		w.Flush()
 	}
 
@@ -437,6 +467,42 @@ func readPackage(pr *pkgReader, importpkg *types.Pkg, localStub bool) {
 		}
 
 		r.Sync(pkgbits.SyncEOF)
+
+		if !localStub && r.Version().Has(pkgbits.ExtensionMethods) {
+			er := pr.newReader(pkgbits.SectionMeta, pkgbits.ExtensionMethodsRootIdx, pkgbits.SyncPublic)
+			for i, n := 0, er.Len(); i < n; i++ {
+				typ := er.typ()
+				sym := er.selector()
+				recv := er.param()
+				sig := er.signature(recv)
+
+				// Give the function its canonical method symbol.
+				methodSym := ir.MethodSym(recv.Type, sym)
+				methodSym.SetFunc(true)
+				fn := ir.NewFunc(recv.Pos, recv.Pos, methodSym, sig)
+				methodSym.Def = fn.Nname
+
+				// Register the function as a method of the imported type,
+				// unless a method with the same name is already present.
+				dup := false
+				for _, m := range typ.Methods() {
+					if m.Sym.Name == sym.Name {
+						dup = true
+						break
+					}
+				}
+				if dup {
+					continue
+				}
+
+				method := types.NewField(recv.Pos, sym, sig)
+				method.Nname = fn.Nname
+
+				typ.SetMethods(append(typ.Methods(), method))
+				typ.SetAllMethods(nil)
+				types.NewPtr(typ).SetAllMethods(nil)
+			}
+		}
 	}
 
 	if !localStub {
@@ -477,8 +543,10 @@ func writeUnifiedExport(out io.Writer) {
 
 	publicRootWriter := l.pw.NewEncoder(pkgbits.SectionMeta, pkgbits.SyncPublic)
 	privateRootWriter := l.pw.NewEncoder(pkgbits.SectionMeta, pkgbits.SyncPrivate)
+	extRootWriter := l.pw.NewEncoderRaw(pkgbits.SectionMeta)
 	assert(publicRootWriter.Idx == pkgbits.PublicRootIdx)
 	assert(privateRootWriter.Idx == pkgbits.PrivateRootIdx)
+	assert(extRootWriter.Idx == pkgbits.ExtensionMethodsRootIdx)
 
 	var selfPkgIdx index
 
@@ -517,6 +585,10 @@ func writeUnifiedExport(out io.Writer) {
 		}
 
 		r.Sync(pkgbits.SyncEOF)
+
+		if r.Version().Has(pkgbits.ExtensionMethods) {
+			l.relocCommon(pr, extRootWriter, pkgbits.SectionMeta, pkgbits.ExtensionMethodsRootIdx)
+		}
 	}
 
 	{

@@ -22,14 +22,15 @@ type Signature struct {
 	// and store it in the Func Object) because when type-checking a function
 	// literal we call the general type checker which returns a general Type.
 	// We then unpack the *Signature and use the scope for the literal body.
-	rparams  *TypeParamList // receiver type parameters from left to right, or nil
-	tparams  *TypeParamList // type parameters from left to right, or nil
-	scope    *Scope         // function scope for package-local and non-instantiated signatures; nil otherwise
-	recv     *Var           // nil if not a method
-	recvold  *Var           // receiver dropped via method selection; or nil
-	params   *Tuple         // (incoming) parameters from left to right; or nil
-	results  *Tuple         // (outgoing) results from left to right; or nil
-	variadic bool           // true if the last parameter's type is of the form ...T
+	rparams      *TypeParamList // receiver type parameters from left to right, or nil
+	tparams      *TypeParamList // type parameters from left to right, or nil
+	scope        *Scope         // function scope for package-local and non-instantiated signatures; nil otherwise
+	recv         *Var           // nil if not a method
+	recvold      *Var           // receiver dropped via method selection; or nil
+	params       *Tuple         // (incoming) parameters from left to right; or nil
+	results      *Tuple         // (outgoing) results from left to right; or nil
+	variadic     bool           // true if the last parameter's type is of the form ...T
+	inferResults bool
 
 	// If recvold is the sentinel value [methExpr], then recvold should
 	// instead be sourced from params[0]. Otherwise, recvold points to
@@ -145,7 +146,7 @@ func (s *Signature) String() string   { return TypeString(s, nil) }
 // Implementation
 
 // funcType type-checks a function or method type.
-func (check *Checker) funcType(sig *Signature, recvPar *syntax.Field, tparams []*syntax.Field, ftyp *syntax.FuncType) {
+func (check *Checker) funcType(sig *Signature, recvPar *syntax.Field, tparams []*syntax.Field, ftyp *syntax.FuncType, isExtension bool) {
 	check.openScope(ftyp, "function")
 	check.scope.isFunc = true
 	check.recordScope(ftyp, check.scope)
@@ -158,7 +159,7 @@ func (check *Checker) funcType(sig *Signature, recvPar *syntax.Field, tparams []
 	if recvPar != nil {
 		// all type parameters' scopes start after the method name
 		scopePos := ftyp.Pos()
-		recv, rparams = check.collectRecv(recvPar, scopePos)
+		recv, rparams = check.collectRecv(recvPar, scopePos, isExtension)
 	}
 
 	// collect and declare function type parameters
@@ -188,7 +189,7 @@ func (check *Checker) funcType(sig *Signature, recvPar *syntax.Field, tparams []
 // collectRecv extracts the method receiver and its type parameters (if any) from rparam.
 // It declares the type parameters (but not the receiver) in the current scope, and
 // returns the receiver variable and its type parameter list (if any).
-func (check *Checker) collectRecv(rparam *syntax.Field, scopePos syntax.Pos) (*Var, *TypeParamList) {
+func (check *Checker) collectRecv(rparam *syntax.Field, scopePos syntax.Pos, isExtension bool) (*Var, *TypeParamList) {
 	// Unpack the receiver parameter which is of the form
 	//
 	//	"(" [rname] ["*"] rbase ["[" rtparams "]"] ")"
@@ -321,7 +322,7 @@ func (check *Checker) collectRecv(rparam *syntax.Field, scopePos syntax.Pos) (*V
 	// Delay validation of receiver type as it may cause premature expansion of types
 	// the receiver type is dependent on (see go.dev/issue/51232, go.dev/issue/51233).
 	check.later(func() {
-		check.validRecv(rbase, recv)
+		check.validRecv(rbase, recv, isExtension)
 	}).describef(recv, "validRecv(%s)", recv)
 
 	return recv, recvTParamsList
@@ -453,41 +454,51 @@ func (check *Checker) declareParams(names []*syntax.Name, params []*Var, scopePo
 
 // validRecv verifies that the receiver satisfies its respective spec requirements
 // and reports an error otherwise.
-func (check *Checker) validRecv(pos poser, recv *Var) {
+func (check *Checker) validRecv(pos poser, recv *Var, isExtension bool) {
 	// spec: "The receiver type must be of the form T or *T where T is a type name."
 	rtyp, _ := deref(recv.typ)
 	atyp := Unalias(rtyp)
 	if !isValid(atyp) {
 		return // error was reported before
 	}
-	// spec: "The type denoted by T is called the receiver base type; it must not
-	// be a pointer or interface type and it must be declared in the same package
-	// as the method."
+
 	switch T := atyp.(type) {
 	case *Named:
-		if T.obj.pkg != check.pkg || isCGoTypeObj(T.obj) {
+		// Ordinary methods may only be declared on local types.
+		// Extension methods may also target types from other packages.
+		if T.obj.pkg != check.pkg && !isExtension {
 			check.errorf(pos, InvalidRecv, "cannot define new methods on non-local type %s", rtyp)
 			break
 		}
+
+		// Keep the restriction on cgo-generated types.
+		if isCGoTypeObj(T.obj) {
+			check.errorf(pos, InvalidRecv, "cannot define new methods on cgo type %s", rtyp)
+			break
+		}
+
 		var cause string
 		switch u := T.Underlying().(type) {
 		case *Basic:
-			// unsafe.Pointer is treated like a regular pointer
 			if u.kind == UnsafePointer {
 				cause = "unsafe.Pointer"
 			}
 		case *Pointer, *Interface:
 			cause = "pointer or interface type"
 		case *TypeParam:
-			// The underlying type of a receiver base type cannot be a
-			// type parameter: "type T[P any] P" is not a valid declaration.
 			panic("unreachable")
 		}
+
 		if cause != "" {
 			check.errorf(pos, InvalidRecv, "invalid receiver type %s (%s)", rtyp, cause)
 		}
+
 	case *Basic:
-		check.errorf(pos, InvalidRecv, "cannot define new methods on non-local type %s", rtyp)
+		// Predeclared basic types are permitted only for extensions.
+		if !isExtension {
+			check.errorf(pos, InvalidRecv, "cannot define new methods on non-local type %s", rtyp)
+		}
+
 	default:
 		check.errorf(pos, InvalidRecv, "invalid receiver type %s", recv.typ)
 	}

@@ -3614,10 +3614,56 @@ func (r *reader) pkgDecls(target *ir.Package) {
 
 		case declMethod:
 			typ := r.typ()
+
+			var names []*ir.Name
+			var recvParam *types.Field
+
+			if typ.Sym() == nil || typ.Sym().Pkg != types.LocalPkg {
+				names = r.pkgObjs(target)
+				assert(len(names) == 1)
+
+				recvParam = r.param()
+			}
+
 			sym := r.selector()
 
 			method := typecheck.Lookdot1(nil, sym, typ, typ.Methods(), 0)
-			target.Funcs = append(target.Funcs, method.Nname.(*ir.Name).Func)
+
+			if method == nil && len(names) != 0 {
+				fn := names[0]
+
+				// Restore the receiver in the function signature.
+				funcType := fn.Type()
+				methodType := types.NewSignature(
+					recvParam,
+					funcType.Params(),
+					funcType.Results(),
+				)
+
+				fn.SetType(methodType)
+
+				// Give the function its canonical method symbol.
+				// Use the actual receiver type, including a pointer if present.
+				methodSym := ir.MethodSym(recvParam.Type, sym)
+				methodSym.SetFunc(true)
+				methodSym.Def = fn
+				fn.SetSym(methodSym)
+
+				// Register the function as a method of the imported type.
+				method = types.NewField(fn.Pos(), sym, methodType)
+				method.Nname = fn
+
+				typ.SetMethods(append(typ.Methods(), method))
+				typ.SetAllMethods(nil)
+				types.NewPtr(typ).SetAllMethods(nil)
+			}
+
+			assert(method != nil)
+
+			target.Funcs = append(
+				target.Funcs,
+				method.Nname.(*ir.Name).Func,
+			)
 
 		case declVar:
 			names := r.pkgObjs(target)

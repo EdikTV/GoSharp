@@ -996,3 +996,98 @@ const _ = ` + stringlit + ` ;
 		t.Errorf("found %d BasicLit, want 3", count)
 	}
 }
+
+func TestLambdaExprParsing(t *testing.T) {
+	tests := []struct {
+		name       string
+		src        string
+		wantLambda bool
+		wantParams int
+		wantTyped  bool
+	}{
+		{
+			name:       "untyped lambda",
+			src:        `(a, b) => { return a + b }`,
+			wantLambda: true,
+			wantParams: 2,
+		},
+		{
+			name:       "empty lambda",
+			src:        `() => { return 42 }`,
+			wantLambda: true,
+			wantParams: 0,
+		},
+		{
+			name:       "typed lambda",
+			src:        `(a int, b int) => { return a + b }`,
+			wantLambda: true,
+			wantParams: 2,
+			wantTyped:  true,
+		},
+		{
+			name:       "typed lambda with expression body",
+			src:        `(a int, b int) => a + b`,
+			wantLambda: true,
+			wantParams: 2,
+			wantTyped:  true,
+		},
+		{
+			name:       "parenthesized expression",
+			src:        `(a + b)`,
+			wantLambda: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expr, err := ParseExpr(tt.src)
+			if err != nil {
+				t.Fatalf("ParseExpr(%q): %v", tt.src, err)
+			}
+
+			// Обычное выражение в скобках.
+			if !tt.wantLambda {
+				if _, ok := expr.(*ast.ParenExpr); !ok {
+					t.Fatalf("got %T, want *ast.ParenExpr", expr)
+				}
+				return
+			}
+
+			// Лямбда представлена обычным FuncLit.
+			lambda, ok := expr.(*ast.FuncLit)
+			if !ok {
+				t.Fatalf("expected *ast.FuncLit, got %T", expr)
+			}
+
+			if !lambda.IsLambda {
+				t.Fatal("expected IsLambda to be true")
+			}
+
+			if lambda.Type.Params == nil {
+				t.Fatal("lambda.Type.Params is nil")
+			}
+
+			if len(lambda.Type.Params.List) != tt.wantParams {
+				t.Errorf(
+					"got %d parameters, want %d",
+					len(lambda.Type.Params.List),
+					tt.wantParams,
+				)
+			}
+
+			for i, param := range lambda.Type.Params.List {
+				if tt.wantTyped && param.Type == nil {
+					t.Errorf("parameter %d has no explicit type", i)
+				}
+
+				if !tt.wantTyped && param.Type != nil {
+					t.Errorf("parameter %d unexpectedly has a type", i)
+				}
+			}
+
+			if lambda.Body == nil {
+				t.Error("lambda.Body is nil")
+			}
+		})
+	}
+}

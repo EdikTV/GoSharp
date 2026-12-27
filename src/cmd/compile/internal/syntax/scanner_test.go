@@ -33,6 +33,24 @@ func TestSmoke(t *testing.T) {
 	}
 }
 
+func TestLambdaToken(t *testing.T) {
+	var s scanner
+
+	s.init(strings.NewReader("=>"), errh, 0)
+
+	s.next()
+
+	if s.tok != _Lambda {
+		t.Fatalf("got %s, want %s", s.tok, _Lambda)
+	}
+
+	s.next()
+
+	if s.tok != _EOF {
+		t.Fatalf("got %s, want %s", s.tok, _EOF)
+	}
+}
+
 // Once TestSmoke passes, run TestTokens next.
 func TestTokens(t *testing.T) {
 	var got scanner
