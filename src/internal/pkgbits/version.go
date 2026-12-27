@@ -41,6 +41,10 @@ const (
 	// of nongeneric and generic methods (go.dev/issue/81188).
 	V5
 
+	// V6: encodes extension methods (Go#) in the ExtensionMethodsRoot
+	// element of the SectionMeta section.
+	V6
+
 	numVersions = iota
 )
 
@@ -84,6 +88,10 @@ const (
 	// nongeneric and generic methods.
 	PreserveMethodOrder
 
+	// Extension methods are encoded in the ExtensionMethodsRoot
+	// element of SectionMeta.
+	ExtensionMethods
+
 	numFields = iota
 )
 
@@ -94,6 +102,7 @@ var introduced = [numFields]Version{
 	CompactCompLiterals: V3,
 	GenericMethods:      V4,
 	PreserveMethodOrder: V5,
+	ExtensionMethods:    V6,
 }
 
 // removed is the version a field was removed in or 0 for fields

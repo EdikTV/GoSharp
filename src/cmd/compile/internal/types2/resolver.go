@@ -214,10 +214,11 @@ func (check *Checker) collectObjects() {
 	}
 
 	type methodInfo struct {
-		obj  *Func
-		ptr  bool
-		recv *syntax.Name
-		file *Scope
+		obj         *Func
+		ptr         bool
+		recv        *syntax.Name
+		file        *Scope
+		isExtension bool
 	}
 	var methods []methodInfo // collected methods with valid receivers and non-blank _ names
 
@@ -457,10 +458,11 @@ func (check *Checker) collectObjects() {
 					// of them. They will still be type-checked with all the other functions.
 					if recv, _ := base.(*syntax.Name); recv != nil && name != "_" {
 						methods = append(methods, methodInfo{
-							obj:  obj,
-							ptr:  ptr,
-							recv: recv,
-							file: fileScope,
+							obj:         obj,
+							ptr:         ptr,
+							recv:        recv,
+							file:        fileScope,
+							isExtension: s.IsExtension,
 						})
 					}
 					_ = tparam0 != nil && check.verifyVersionf(tparam0, go1_27, "generic method")
@@ -511,7 +513,7 @@ func (check *Checker) collectObjects() {
 	for i := range methods {
 		m := &methods[i]
 		// Determine the receiver base type and associate m with it.
-		ptr, base := check.resolveBaseTypeName(m.ptr, m.recv, m.file)
+		ptr, base := check.resolveBaseTypeName(m.ptr, m.recv, m.file, m.isExtension)
 		if base != nil {
 			m.obj.hasPtrRecv_ = ptr
 			check.methods[base] = append(check.methods[base], m.obj)
@@ -582,7 +584,7 @@ func (check *Checker) unpackRecv(rtyp syntax.Expr, unpackParams bool) (ptr bool,
 // in package scope, and there can be at most one pointer indirection. Traversals
 // through generic alias types are not permitted. If no such type name exists, the
 // returned base is nil.
-func (check *Checker) resolveBaseTypeName(ptr bool, name *syntax.Name, fileScope *Scope) (ptr_ bool, base *TypeName) {
+func (check *Checker) resolveBaseTypeName(ptr bool, name *syntax.Name, fileScope *Scope, isExtension bool) (ptr_ bool, base *TypeName) {
 	// Follow the type through non-generic alias declarations
 	// until we reach a non-alias type name.
 	var seen map[*TypeName]bool
@@ -762,6 +764,16 @@ func (check *Checker) errorUnusedPkg(obj *PkgName) {
 	} else {
 		check.softErrorf(obj, UnusedImport, "%q imported as %s and not used", path, obj.name)
 	}
+}
+
+// findPkgName returns the PkgName for the given imported package, or nil if not found.
+func (check *Checker) findPkgName(imported *Package) *PkgName {
+	for _, pkgName := range check.imports {
+		if pkgName.imported == imported {
+			return pkgName
+		}
+	}
+	return nil
 }
 
 // dir makes a good-faith attempt to return the directory

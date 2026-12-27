@@ -111,4 +111,6 @@ type RefTableEntry struct {
 const (
 	PublicRootIdx  RelElemIdx = 0
 	PrivateRootIdx RelElemIdx = 1
+	// ExtensionMethodsRootIdx is only present in version V6 and later.
+	ExtensionMethodsRootIdx RelElemIdx = 2
 )

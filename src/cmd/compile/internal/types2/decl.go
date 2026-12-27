@@ -598,9 +598,6 @@ func (check *Checker) collectMethods(obj *TypeName) {
 		assert(info.tdecl != nil && !info.tdecl.Alias)
 	}
 
-	// Use an objset to check for name conflicts.
-	var mset objset
-
 	base := asNamed(obj.typ)
 	if base != nil {
 		assert(base.TypeArgs().Len() == 0)
@@ -608,7 +605,29 @@ func (check *Checker) collectMethods(obj *TypeName) {
 		check.later(func() {
 			check.checkFieldUniqueness(base)
 		}).describef(obj, "verifying field uniqueness for %v", base)
+	}
 
+	// Extension methods on imported types are attached by name, and a
+	// conflict is recorded on the type so that it is reported as an
+	// ambiguous selector if the conflicting name is used.
+	if base != nil && obj.pkg != check.pkg {
+		for _, m := range methods {
+			assert(m.name != "_")
+			m.isExtension = true
+			if alt := base.AddExtensionMethod(m); alt != nil {
+				if alt.Pos().IsKnown() {
+					check.errorf(m.pos, DuplicateMethod, "ambiguous extension method %s.%s: method already declared at %v", obj.Name(), m.name, alt.Pos())
+				} else {
+					check.errorf(m.pos, DuplicateMethod, "ambiguous extension method %s.%s: method already declared", obj.Name(), m.name)
+				}
+			}
+		}
+		return
+	}
+
+	// Use an objset to check for name conflicts.
+	var mset objset
+	if base != nil {
 		// Include methods already attached to the type.
 		for i := 0; i < base.NumMethods(); i++ {
 			m := base.Method(i)
@@ -684,6 +703,8 @@ func (check *Checker) funcDecl(obj *Func, decl *declInfo) {
 			obj.nointerface = true
 		}
 	}
+
+	obj.isExtension = fdecl.IsExtension
 
 	// Set the scope's extent to the complete "func (...) { ... }"
 	// so that Scope.Innermost works correctly.

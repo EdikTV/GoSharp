@@ -912,6 +912,25 @@ func (check *Checker) selector(x *operand, e *syntax.SelectorExpr, wantType bool
 	case *Func:
 		check.objDecl(obj) // ensure fully set-up signature
 		check.addDeclDep(obj)
+
+		// Mark the package that declares an extension method as used.
+		if obj.isExtension {
+			if pn := check.findPkgName(obj.Pkg()); pn != nil {
+				check.usedPkgNames[pn] = true
+			}
+		}
+
+		// Report ambiguous extension methods: an extension method may conflict
+		// with an existing method (or another extension method) from an
+		// imported package.
+		if conflict := obj.extensionConflict; conflict != nil {
+			if pn := check.findPkgName(conflict.Pkg()); pn != nil {
+				check.usedPkgNames[pn] = true
+			}
+			check.errorf(e.Sel, AmbiguousSelector, "ambiguous selector %s.%s (conflicting extension method)", x.expr, sel)
+			goto Error
+		}
+
 		// TODO(mark): Assert that sig.rparams is nil here?
 
 		if x.mode() == typexpr {

@@ -87,6 +87,11 @@ type pkgWriter struct {
 	typDecls  map[*types2.TypeName]typeDeclGen
 	methodIdx map[*types2.Func]int // method declaration order, for x/tools decoder (#81188)
 
+	// extensionMethods lists extension methods declared in this package,
+	// in source order. They are exported in the public export data so
+	// that importers can attach them to their receiver types.
+	extensionMethods []*types2.Func
+
 	// linknames maps package-scope objects to their linker symbol name,
 	// if specified by a //go:linkname or //go:linknamestd directive.
 	linknames map[types2.Object]struct {
@@ -2855,6 +2860,9 @@ func (c *declCollector) Visit(n syntax.Node) syntax.Visitor {
 
 		obj := pw.info.Defs[n.Name].(*types2.Func)
 		pw.funDecls[obj] = n
+		if n.IsExtension {
+			pw.extensionMethods = append(pw.extensionMethods, obj)
+		}
 
 		return c.withTParams(obj)
 
